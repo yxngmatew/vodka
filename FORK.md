@@ -40,6 +40,8 @@ gh run watch
 .\scripts\build-release.ps1
 ```
 
+- Release đầu tiên của fork: https://github.com/yxngmatew/vodka/releases/tag/v0.7.6 (`VODKA-Setup.exe`, `vodka-win64.zip`, `SHA256SUMS.txt`, zip source), dựng bởi workflow trên runner `windows-2025` (run #2, 10m40s). Trước khi cắt bản kế tiếp, chạy `.\scripts\bump-version.ps1 -Version 0.7.7 -Title "..."` rồi đẩy tag `v0.7.7` (hoặc dispatch với `publish=true`, `tag=v0.7.7`).
+
 - Kiểm tra đóng gói không cần build đầy đủ: `.\scripts\tests\build-release.ps1` (workflow `check.yml` của upstream chạy sẵn).
 
 ## Danh sách việc và tiến độ
