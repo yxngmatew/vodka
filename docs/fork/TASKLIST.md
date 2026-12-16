@@ -16,8 +16,8 @@ Cập nhật lần cuối: 2026-12-16. Ký hiệu: `[x]` xong, `[-]` đang làm,
 - [x] **F-01** Clone fork, thêm remote `upstream`, xác nhận fork trùng khít upstream tại thời điểm clone.
 - [x] **F-02** `FORK.md` + `docs/fork/TASKLIST.md` (quy ước nhánh, sync, release, tiến độ).
 - [x] **F-03** `.github/workflows/release-build.yml`: build Windows release bằng runner `windows-2025` qua `scripts\build-release.ps1`, upload artifact (`vodka-win64.zip`, `VODKA-Setup.exe`, `SHA256SUMS.txt`, zip source GPL-3.0), tạo GitHub Release khi push tag `v*` hoặc `workflow_dispatch` có `publish=true`.
-- [ ] **F-04** Chạy thử workflow lần đầu trên GitHub, xác nhận artifact và (nếu cần) Release `v0.7.6` tải được; đo thời gian build thực tế của runner.
-- [ ] **F-05** Script `scripts/bump-version.ps1` sửa 5 chỗ version + mở mục `CHANGELOG.md`, tránh lệch version khi cắt bản riêng.
+- [-] **F-04** Chạy thử workflow lần đầu trên GitHub, xác nhận artifact và (nếu cần) Release `v0.7.6` tải được; đo thời gian build thực tế của runner. (Đã dispatch run #1 ngày 2026-12-16 13:42 UTC, đang build; các bước setup Rust/Node/pnpm/NSIS/DXC đều đã qua.)
+- [x] **F-05** Script `scripts/bump-version.ps1`: sửa 6 chỗ version (`apps/larp/Cargo.toml`, `Cargo.lock`, `launcher/src-tauri/Cargo.toml`, `launcher/src-tauri/Cargo.lock`, `launcher/src-tauri/tauri.conf.json`, `launcher/package.json`) + mở mục `CHANGELOG.md` nếu cần; `-Check` để đối chiếu; đã thử bump `0.7.6` → `0.7.7-rc.1` → `0.7.7` trên bản sao tạm.
 - [ ] **F-06** Workflow `upstream-check.yml` (chạy tuần): báo hoặc mở PR khi `upstream/main` có commit mới; để trống nếu chưa muốn tự động hoá.
 - [ ] **F-07** Trỏ launcher về release của fork để tự cập nhật không bị kéo về bản upstream:
   - `launcher/src-tauri/src/updater.rs`: `REPO = "skuza-oss/vodka"`, `Source::GitHub` api/releases URL, `Source::Mirror` (git.gtahub.st) — đổi `REPO` sang `yxngmatew/vodka`, bỏ hoặc tắt mirror, giữ tên asset `vodka-win64.zip` và `SHA256SUMS.txt` (workflow đã xuất đúng tên này).

@@ -58,7 +58,7 @@ jobs:
         run: |
           $tag = if ($env:REF_TYPE -eq 'tag') { $env:REF_NAME } else { "$env:INPUT_TAG" }
           if ($env:INPUT_PUBLISH -eq 'true' -and -not $tag) { throw 'publish is ticked but no tag was given.' }
-          if ($tag -and $tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Release tag must be vX.Y.Z, got '$tag'." }
+          if ($tag -and $tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$') { throw "Release tag must be vX.Y.Z or vX.Y.Z-rc.N, got '$tag'." }
           $version = (Get-Content -Raw -LiteralPath 'launcher/src-tauri/tauri.conf.json' | ConvertFrom-Json).version
           if ($tag -and $tag -ne "v$version") { throw "Tag $tag does not match the repository version v$version; bump the version first." }
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
