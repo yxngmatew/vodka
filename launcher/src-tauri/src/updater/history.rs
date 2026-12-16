@@ -36,14 +36,10 @@ pub(super) fn response_text(response: reqwest::blocking::Response, limit: u64) -
 
 fn fetch<T: DeserializeOwned>(source: Source, suffix: &str) -> Result<T> {
     let client = http_client(Duration::from_secs(20))?;
-    let mut request = client.get(format!("{}{suffix}", source.api()));
-    if source == Source::GitHub {
-        request = request
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28");
-    } else {
-        request = request.header("Accept", "application/json");
-    }
+    let request = client
+        .get(format!("{}{suffix}", source.api()))
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28");
     let name = source.name();
     let response = request
         .send()
@@ -98,6 +94,25 @@ fn info(source: Source, release: GitHubRelease, requested: Option<&str>) -> Resu
         "Invalid release asset size"
     );
     let latest_version = tag[1..].to_owned();
+    // Only releases built by the fork carry the upstream-source archive next to
+    // the installer; upstream releases and source-less archives are ignored.
+    let source_prefix = format!("vodka-fork-v{latest_version}-source-");
+    let source_zip = release
+        .assets
+        .iter()
+        .filter(|a| a.name.starts_with(&source_prefix) && a.name.ends_with(".zip"))
+        .collect::<Vec<_>>();
+    ensure!(
+        source_zip.len() == 1,
+        "{tag} has no matching {source_prefix}*.zip source archive; not a fork build"
+    );
+    let source_zip = source_zip[0];
+    ensure!(
+        (1..=MAX_RELEASE_ZIP).contains(&source_zip.size)
+            && source_zip.browser_download_url
+                == format!("{page}/download/{tag}/{}", source_zip.name),
+        "Invalid source archive for {tag}"
+    );
     Ok(UpdateInfo {
         current_version: CURRENT_VERSION.to_owned(),
         update_available: is_newer(CURRENT_VERSION, &latest_version),
@@ -128,11 +143,7 @@ pub(super) fn release(source: Source, tag: Option<&str>) -> Result<UpdateInfo> {
 
 pub(super) fn rollback(tag: &str) -> Result<UpdateInfo> {
     rollback_version(tag)?;
-    release(Source::GitHub, Some(tag)).or_else(|github| {
-        release(Source::Mirror, Some(tag)).map_err(|mirror| {
-            anyhow!("Could not verify {tag}. GitHub: {github:#}. Mirror: {mirror:#}")
-        })
-    })
+    release(Source::GitHub, Some(tag))
 }
 
 fn eligible(source: Source, releases: Vec<GitHubRelease>) -> Vec<UpdateInfo> {
@@ -148,19 +159,11 @@ fn eligible(source: Source, releases: Vec<GitHubRelease>) -> Vec<UpdateInfo> {
 }
 
 fn list(source: Source) -> Result<Vec<UpdateInfo>> {
-    let suffix = match source {
-        Source::GitHub => "?per_page=100",
-        Source::Mirror => "?limit=100",
-    };
-    Ok(eligible(source, fetch(source, suffix)?))
+    Ok(eligible(source, fetch(source, "?per_page=100")?))
 }
 
 pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
-    list(Source::GitHub).or_else(|github| {
-        list(Source::Mirror).map_err(|mirror| {
-            anyhow!("Could not list releases. GitHub: {github:#}. Mirror: {mirror:#}")
-        })
-    })
+    list(Source::GitHub)
 }
 
 // The checksum authenticates the ZIP against the release metadata. Check the
@@ -227,6 +230,9 @@ mod tests {
     use super::*;
 
     fn fixture(source: Source, tag: &str) -> GitHubRelease {
+        let base = format!("{}/download/{tag}", source.page());
+        let version = tag.strip_prefix('v').unwrap_or(tag);
+        let source_name = format!("vodka-fork-v{version}-source-81710c4.zip");
         GitHubRelease {
             tag_name: tag.into(),
             name: None,
@@ -234,14 +240,28 @@ mod tests {
             html_url: format!("{}/tag/{tag}", source.page()),
             draft: false,
             prerelease: false,
-            assets: [ASSET_NAME, CHECKSUMS_NAME]
-                .map(|name| GitHubAsset {
-                    name: name.into(),
-                    size: 42,
-                    browser_download_url: format!("{}/download/{tag}/{name}", source.page()),
-                })
-                .into(),
+            assets: vec![
+                GitHubAsset { name: ASSET_NAME.into(), size: 42, browser_download_url: format!("{base}/{ASSET_NAME}") },
+                GitHubAsset { name: CHECKSUMS_NAME.into(), size: 42, browser_download_url: format!("{base}/{CHECKSUMS_NAME}") },
+                GitHubAsset { name: source_name.clone(), size: 42, browser_download_url: format!("{base}/{source_name}") },
+            ],
         }
+    }
+
+    #[test]
+    fn release_without_fork_source_archive_is_not_an_update() {
+        let tag = "v0.5.0";
+        let mut release = fixture(Source::GitHub, tag);
+        release.assets.retain(|a| !a.name.starts_with("vodka-fork-"));
+        assert!(info(Source::GitHub, release, Some(tag)).is_err());
+        // A source archive for another version does not qualify either.
+        let mut wrong = fixture(Source::GitHub, tag);
+        for a in &mut wrong.assets {
+            if a.name.starts_with("vodka-fork-") {
+                a.name = "vodka-fork-v0.4.15-source-81710c4.zip".into();
+            }
+        }
+        assert!(info(Source::GitHub, wrong, Some(tag)).is_err());
     }
 
     #[test]
@@ -274,8 +294,8 @@ mod tests {
         .into();
         input[4].draft = true;
         input[5].prerelease = true;
-        input[6].assets.pop();
-        input[7].assets.remove(0);
+        input[6].assets.retain(|a| a.name != CHECKSUMS_NAME);
+        input[7].assets.retain(|a| a.name != ASSET_NAME);
         assert_eq!(
             eligible(source, input)
                 .into_iter()
@@ -286,20 +306,17 @@ mod tests {
     }
 
     #[test]
-    fn mirror_must_match_requested_tag_and_all_urls() {
-        let mirror = Source::Mirror;
+    fn release_must_match_requested_tag_and_all_urls() {
+        let source = Source::GitHub;
         let tag = "v0.5.0";
-        assert!(info(mirror, fixture(mirror, tag), Some(tag)).is_ok());
-        assert!(info(mirror, fixture(mirror, tag), Some("v0.5.1")).is_err());
-        let mut bad = fixture(mirror, tag);
-        bad.assets[1].browser_download_url = fixture(Source::GitHub, tag)
-            .assets
-            .remove(1)
-            .browser_download_url;
-        assert!(info(mirror, bad, Some(tag)).is_err());
-        let mut dup = fixture(mirror, tag);
-        dup.assets.push(fixture(mirror, tag).assets.remove(0));
-        assert!(info(mirror, dup, Some(tag)).is_err());
+        assert!(info(source, fixture(source, tag), Some(tag)).is_ok());
+        assert!(info(source, fixture(source, tag), Some("v0.5.1")).is_err());
+        let mut bad = fixture(source, tag);
+        bad.assets[1].browser_download_url = "https://evil.example.com/SHA256SUMS.txt".into();
+        assert!(info(source, bad, Some(tag)).is_err());
+        let mut dup = fixture(source, tag);
+        dup.assets.push(fixture(source, tag).assets.remove(0));
+        assert!(info(source, dup, Some(tag)).is_err());
     }
 
     #[test]
@@ -324,7 +341,7 @@ mod tests {
         for nullable in [false, true] {
             let mut json = serde_json::json!({
                 "tag_name":"v0.5.0", "draft":false, "prerelease":false,
-                "html_url":"https://github.com/skuza-oss/vodka/releases/tag/v0.5.0"
+                "html_url":"https://github.com/yxngmatew/vodka/releases/tag/v0.5.0"
             });
             if nullable {
                 json["name"] = serde_json::Value::Null;
@@ -339,17 +356,19 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Live read-only request to both release hosts"]
-    fn official_history_and_mirror_tags_are_usable() {
-        for source in [Source::GitHub, Source::Mirror] {
-            let history = list(source).unwrap();
-            let first = history.first().expect("no eligible versions");
+    #[ignore = "Live read-only request to the fork's releases"]
+    fn official_history_tags_are_usable() {
+        let source = Source::GitHub;
+        let history = list(source).unwrap();
+        // The fork may hold no release older than this build yet; when it does,
+        // the selected row's URLs must equal an exact tag lookup.
+        if let Some(first) = history.first() {
             let tag = format!("v{}", first.latest_version);
             let exact = release(source, Some(&tag)).unwrap();
             assert_eq!(first.asset_url, exact.asset_url);
             assert_eq!(first.checksums_url, exact.checksums_url);
             assert_eq!(first.asset_size, exact.asset_size);
-            println!("{source:?}: {} releases through {tag}", history.len());
         }
+        println!("{source:?}: {} eligible older releases", history.len());
     }
 }

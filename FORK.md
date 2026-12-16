@@ -44,6 +44,12 @@ gh run watch
 
 - Kiểm tra đóng gói không cần build đầy đủ: `.\scripts\tests\build-release.ps1` (workflow `check.yml` của upstream chạy sẵn).
 
-## Danh sách việc và tiến độ
+## 3. Updater
+
+- `launcher/src-tauri/src/updater.rs` chỉ trỏ GitHub của fork (`REPO = "yxngmatew/vodka"`), bỏ hẳn mirror `git.gtahub.st`; link Releases/báo lỗi cũng trỏ fork.
+- Một release chỉ được coi là bản cập nhật (lúc Check, khi liệt kê Previous versions và lúc cài/rollback) khi có đúng một asset `vodka-fork-v<version>-source-<commit>.zip` khớp URL tải chuẩn của fork — archive do workflow fork tạo từ commit build. Release thiếu archive này hoặc archive của version khác bị từ chối.
+- Bản `v0.7.6` đầu tiên của fork vẫn là version hiện tại nên `Previous versions` chưa có mục cũ nào; khi phát release mới (sau khi rebase lên upstream mới và tăng version bằng `scripts/bump-version.ps1`), máy đã cài sẽ thấy bản mới.
+
+## 4. Danh sách việc và tiến độ
 
 Xem [`docs/fork/TASKLIST.md`](docs/fork/TASKLIST.md). Nguồn tham chiếu để port tối ưu: `E:\GTA6\larp-more-better-source\src\larp-more-better-v0.6.0-source-58cf4da` (zip source GPL-3.0 của larp-more-better v0.6.0, engine commit `58cf4da`).
